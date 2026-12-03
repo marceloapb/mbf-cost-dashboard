@@ -12,6 +12,61 @@ const {
 const base = new DynamoDBClient({ region: process.env.AWS_REGION || 'us-east-1' });
 const ddb = DynamoDBDocumentClient.from(base);
 const TABLE = process.env.EMAILS_TABLE || 'mbf-prod-aws-emails';
+const SCAN_KEY = { messageId: 'internal#scan' };
+
+async function tryStartScan(owner) {
+  const now = Date.now();
+  try {
+    await ddb.send(new PutCommand({
+      TableName: TABLE,
+      Item: { ...SCAN_KEY, type: 'scanstate', owner, until: now + 180_000 },
+      ConditionExpression: 'attribute_not_exists(messageId) OR #until <= :now',
+      ExpressionAttributeNames: { '#until': 'until' },
+      ExpressionAttributeValues: { ':now': now },
+    }));
+    return true;
+  } catch (error) {
+    if (error.name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
+}
+
+async function claimScan(owner) {
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE, Key: SCAN_KEY,
+      UpdateExpression: 'SET #until = :next, #running = :running',
+      ConditionExpression: '#owner = :owner AND #until > :now AND attribute_not_exists(#running)',
+      ExpressionAttributeNames: { '#owner': 'owner', '#until': 'until', '#running': 'running' },
+      ExpressionAttributeValues: { ':owner': owner, ':next': Date.now() + 140_000, ':now': Date.now(), ':running': true },
+    }));
+    return true;
+  } catch (error) {
+    if (error.name === 'ConditionalCheckFailedException') return false;
+    throw error;
+  }
+}
+
+async function finishScan(owner, cooldownMs = 30_000) {
+  try {
+    await ddb.send(new UpdateCommand({
+      TableName: TABLE, Key: SCAN_KEY,
+      UpdateExpression: 'SET #until = :next REMOVE #owner, #running',
+      ConditionExpression: '#owner = :owner',
+      ExpressionAttributeNames: { '#owner': 'owner', '#until': 'until', '#running': 'running' },
+      ExpressionAttributeValues: { ':owner': owner, ':next': Date.now() + cooldownMs },
+    }));
+  } catch (error) {
+    if (error.name !== 'ConditionalCheckFailedException') throw error;
+  }
+}
+
+async function isScanActive() {
+  const { Item } = await ddb.send(new GetCommand({
+    TableName: TABLE, Key: SCAN_KEY, ConsistentRead: true,
+  }));
+  return Boolean(Item?.owner && Item.until > Date.now());
+}
 
 /**
  * Verifica se um e-mail já foi processado (dedupe por messageId).
@@ -54,7 +109,7 @@ async function putIfNew(item) {
  */
 async function list(limit = 200) {
   const res = await ddb.send(new ScanCommand({ TableName: TABLE }));
-  const items = (res.Items || []).filter((it) => it.type !== 'scanlog');
+  const items = (res.Items || []).filter((it) => it.type !== 'scanlog' && it.messageId !== SCAN_KEY.messageId);
   items.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   return items.slice(0, limit);
 }
@@ -175,5 +230,9 @@ module.exports = {
   updateAnalysis,
   putScanLog,
   listScanLogs,
+  tryStartScan,
+  claimScan,
+  finishScan,
+  isScanActive,
   TABLE,
 };

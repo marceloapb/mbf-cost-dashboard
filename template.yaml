@@ -90,7 +90,6 @@ Resources:
           SSM_PREFIX: !Sub '/mbf/${Stage}/cost-dashboard'
           EMAILS_TABLE: !Sub 'mbf-${Stage}-aws-emails'
           BEDROCK_MODEL_ID: amazon.nova-lite-v1:0
-          SCAN_RULE_NAME: !Sub 'mbf-cost-dashboard-scan-${Stage}'
           SELF_FUNCTION_NAME: !Sub 'mbf-${Stage}-cost-dashboard'
           # Notificações push (Web Push via Firebase). Credenciais de CLIENTE (públicas).
           # Preencha os parâmetros Firebase* no deploy para ativar as notificações;
@@ -138,12 +137,6 @@ Resources:
                 - !GetAtt EmailsTable.Arn
             - Effect: Allow
               Action:
-                - events:PutRule
-                - events:DescribeRule
-              Resource:
-                - !Sub 'arn:aws:events:${AWS::Region}:${AWS::AccountId}:rule/mbf-cost-dashboard-scan-${Stage}'
-            - Effect: Allow
-              Action:
                 - lambda:InvokeFunction
               Resource:
                 - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:mbf-${Stage}-cost-dashboard'
@@ -160,12 +153,6 @@ Resources:
             ApiId: !Ref CostDashboardApi
             Path: /{proxy+}
             Method: ANY
-        HourlyScan:
-          Type: Schedule
-          Properties:
-            Name: !Sub 'mbf-cost-dashboard-scan-${Stage}'
-            Schedule: rate(1 hour)
-            Input: '{"source":"scheduled-scan"}'
 
 Outputs:
   DashboardUrl:
