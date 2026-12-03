@@ -384,20 +384,30 @@ function renderEmails(p) {
           .then(function(d){ render(d.items || []); })
           .catch(function(e){ listArea.innerHTML = '<div class="empty">Erro ao carregar: '+esc(e.message)+'</div>'; });
       }
-      scanBtn.addEventListener('click', function(){
+      function scanEmails(trigger){
         scanBtn.disabled = true; scanHint.textContent = 'Buscando e-mails em segundo plano… atualizando a lista.';
-        fetch('api/emails/scan', { method:'POST', credentials:'same-origin' })
+        fetch('api/emails/scan', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({trigger:trigger}) })
           .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
           .then(function(){
-            var tries = 0;
-            var timer = setInterval(function(){
-              tries++; load(); loadLog();
-              if (tries >= 6) { clearInterval(timer); scanBtn.disabled = false; scanHint.textContent = 'Verificação concluída — veja o log de conexão acima.'; }
-              else { scanHint.textContent = 'Buscando em segundo plano… (' + tries + ')'; }
-            }, 4000);
+            var limit = Date.now() + 180000;
+            function check(){
+              return fetch('api/emails/scan', { credentials:'same-origin', cache:'no-store' })
+                .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+                .then(function(state){
+                  if (state.active && Date.now() < limit) {
+                    return new Promise(function(resolve){ setTimeout(resolve, 5000); }).then(check);
+                  }
+                  load(); loadLog(); scanBtn.disabled = false;
+                  scanHint.textContent = state.active
+                    ? 'Verificação ainda em andamento. Consulte o log ao voltar à aba.'
+                    : 'Veja no log de conexão o resultado mais recente da verificação.';
+                });
+            }
+            return check();
           })
           .catch(function(e){ scanHint.textContent = 'Erro: '+esc(e.message); scanBtn.disabled = false; });
-      });
+      }
+      scanBtn.addEventListener('click', function(){ scanEmails('manual'); });
       var analyzeAllBtn = document.getElementById('analyzeAllBtn');
       analyzeAllBtn.addEventListener('click', function(){
         analyzeAllBtn.disabled = true; scanHint.textContent = 'Análise de todos os pendentes iniciada em segundo plano…';
@@ -448,6 +458,7 @@ function renderEmails(p) {
       }
       load();
       loadLog();
+      scanEmails('abertura');
     })();
   </script>
   ${PUSH_CLIENT_SCRIPT}
@@ -565,15 +576,7 @@ function renderConfig(p, error, ok) {
 
     <div class="card">
       <h2>Verificação automática</h2>
-      <label>Frequência</label>
-      <select name="scanIntervalHours">
-        <option value="1"${Number(cfg.scanIntervalHours) === 1 ? ' selected' : ''}>A cada 1 hora</option>
-        <option value="3"${Number(cfg.scanIntervalHours) === 3 ? ' selected' : ''}>A cada 3 horas</option>
-        <option value="6"${Number(cfg.scanIntervalHours) === 6 ? ' selected' : ''}>A cada 6 horas</option>
-        <option value="12"${Number(cfg.scanIntervalHours) === 12 ? ' selected' : ''}>A cada 12 horas</option>
-        <option value="24"${Number(cfg.scanIntervalHours) === 24 ? ' selected' : ''}>1 vez por dia</option>
-      </select>
-      <div class="note">Além do agendamento, você pode usar "Verificar agora" na aba de e-mails a qualquer momento.</div>
+      <div class="note">Os e-mails são verificados ao abrir o painel ou a aba de e-mails. Use "Buscar e-mails" para iniciar uma nova verificação.</div>
     </div>
 
     <div style="max-width:560px;margin:0 auto">

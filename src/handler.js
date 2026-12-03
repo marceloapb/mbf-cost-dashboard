@@ -6,9 +6,8 @@ const { renderDashboard } = require('./dashboard');
 const { renderLogin, renderMfa, renderEnroll, renderChangePassword, renderEmails, renderConfig } = require('./loginPage');
 const { loadCredentials, saveTotpSecret, savePasswordHash } = require('./credentials');
 const { loadImapConfig, saveImapConfig, redactConfig, MODEL_OPTIONS } = require('./emailConfig');
-const { updateScanInterval } = require('./scheduleManager');
 const emailStore = require('./emailStore');
-const { runScan } = require('./emailPipeline');
+const { refreshEmailList, runEmailRefresh } = require('./emailRefresh');
 const totp = require('./totp');
 const {
   hashPassword,
@@ -251,16 +250,8 @@ async function analyzePending() {
 }
 
 exports.handler = async (event) => {
-  // Evento agendado (EventBridge) → roda o scan de e-mails e encerra (sem HTTP).
-  if (event && event.source === 'scheduled-scan') {
-    try {
-      const result = await runScan({ trigger: event.trigger || 'agendado' });
-      console.log('Scan agendado:', JSON.stringify(result));
-      return result;
-    } catch (err) {
-      console.error('Erro no scan agendado:', err);
-      return { error: err.message };
-    }
+  if (event?.source === 'on-demand-email-scan') {
+    return runEmailRefresh(event);
   }
   // Evento assíncrono → analisa todos os pendentes com IA (disparado por analyze-all).
   if (event && event.source === 'analyze-all') {
@@ -514,7 +505,6 @@ exports.handler = async (event) => {
       subjectKeywords: b.subjectKeywords || '',
       scanLimit: b.scanLimit,
       scanWindowDays: b.scanWindowDays,
-      scanIntervalHours: b.scanIntervalHours,
       bedrockModelId: b.bedrockModelId,
     };
     if (!incoming.host || !mailboxes.length) {
@@ -528,14 +518,8 @@ exports.handler = async (event) => {
       const cfg = redactConfig(await loadImapConfig());
       return html(500, renderConfig({ username: user, config: cfg, models: MODEL_OPTIONS }, 'Não foi possível salvar a configuração.'));
     }
-    // Aplica a frequência no EventBridge (falha suave — não bloqueia o salvamento).
-    let okMsg = 'Configurações salvas com sucesso.';
-    const sched = await updateScanInterval(incoming.scanIntervalHours);
-    if (!sched.ok) {
-      okMsg += ' (A frequência foi salva, mas o agendamento não pôde ser atualizado agora.)';
-    }
     const cfg = redactConfig(await loadImapConfig());
-    return html(200, renderConfig({ username: user, config: cfg, models: MODEL_OPTIONS }, undefined, okMsg));
+    return html(200, renderConfig({ username: user, config: cfg, models: MODEL_OPTIONS }, undefined, 'Configurações salvas com sucesso.'));
   }
   // Redireciona a rota antiga para a central de configurações.
   if (path === '/config-imap') {
@@ -554,25 +538,14 @@ exports.handler = async (event) => {
   }
   // Verificar agora (sob demanda) — dispara o scan em BACKGROUND e responde na hora.
   // (O scan síncrono estoura o limite de 30s do API Gateway → 503. Por isso é assíncrono.)
-  if (path === '/api/emails/scan' && method === 'POST') {
+  if (path === '/api/emails/scan' && ['GET', 'POST'].includes(method)) {
     const user = await sessionUser(event);
     if (!user && !(await apiTokenOk(event))) return json(401, { error: 'unauthorized' });
     try {
-      const fn = process.env.SELF_FUNCTION_NAME;
-      if (fn) {
-        const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
-        const lambda = new LambdaClient({ region: process.env.AWS_REGION || 'us-east-1' });
-        await lambda.send(
-          new InvokeCommand({
-            FunctionName: fn,
-            InvocationType: 'Event', // assíncrono (fire-and-forget)
-            Payload: Buffer.from(JSON.stringify({ source: 'scheduled-scan', trigger: 'manual' })),
-          })
-        );
-        return json(202, { started: true, message: 'Verificação iniciada em segundo plano.' });
-      }
-      // Fallback: sem nome da função, roda síncrono (pode estourar em caixas grandes).
-      return json(200, await runScan({ trigger: 'manual' }));
+      if (method === 'GET') return json(200, { active: await emailStore.isScanActive() }, { 'Cache-Control': 'no-store' });
+      const trigger = parseBody(event).trigger === 'abertura' ? 'abertura' : 'manual';
+      const started = await refreshEmailList(trigger);
+      return json(202, { started, message: started ? 'Verificação iniciada em segundo plano.' : 'Verificação recente ou em andamento.' });
     } catch (err) {
       console.error('Erro ao iniciar scan:', err);
       return json(500, { error: 'internal_error', message: err.message });
@@ -715,7 +688,13 @@ exports.handler = async (event) => {
     return redirect('login');
   }
   try {
-    return html(200, renderDashboard(await buildCostPayload(), user));
+    const [costs] = await Promise.all([
+      buildCostPayload(),
+      path === '/' && method === 'GET' ? refreshEmailList('abertura').catch(error => {
+        console.error('Erro ao iniciar atualização de e-mails:', error.name);
+      }) : undefined,
+    ]);
+    return html(200, renderDashboard(costs, user));
   } catch (err) {
     console.error('Erro dashboard:', err);
     return json(500, { error: 'internal_error', message: err.message });
