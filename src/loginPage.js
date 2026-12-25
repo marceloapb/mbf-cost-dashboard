@@ -1,5 +1,6 @@
 'use strict';
 
+const { TEMA_HEAD } = require('./tema');
 const { FAVICON_TAG } = require('./brand');
 const { PWA_HEAD_TAGS } = require('./pwa');
 const { PUSH_CLIENT_SCRIPT } = require('./push');
@@ -39,6 +40,7 @@ function renderLogin(error) {
     .err { background:#3a1d1d; border:1px solid #5a2a2a; color:#ffb4b4; padding:10px 12px;
            border-radius:8px; font-size:13px; margin-bottom:12px; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <form class="card" method="POST" action="login">
@@ -95,6 +97,7 @@ function renderMfa(p, error) {
            border-radius:8px; font-size:13px; margin-bottom:12px; }
     .back { display:block; text-align:center; margin-top:14px; color:var(--mut); font-size:13px; text-decoration:none; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <form class="card" method="POST" action="mfa">
@@ -159,6 +162,7 @@ function renderEnroll(p, error) {
            border-radius:8px; font-size:13px; margin-bottom:12px; }
     .hint { color:var(--mut); font-size:12px; margin-top:8px; text-align:center; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <form class="card" method="POST" action="enroll">
@@ -258,6 +262,7 @@ function renderEmails(p) {
     .logerr { margin:8px 0 0; padding:8px 10px; background:#3a1d1d; border:1px solid #5a2a2a; border-radius:8px; color:#ffb4b4; font-size:13px; }
     .logstat { color:var(--txt); font-size:13px; margin-top:6px; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <header>
@@ -526,6 +531,7 @@ function renderConfig(p, error, ok) {
     .note { color:var(--mut); font-size:12px; margin-top:8px; line-height:1.5; }
     .back { display:block; text-align:center; margin-top:6px; color:var(--mut); font-size:13px; text-decoration:none; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <h1>⚙️ Configurações</h1>
@@ -624,6 +630,7 @@ function renderChangePassword(p, error, ok) {
     .ok { background:#12301f; border:1px solid #1f5a3a; color:#8ff0bf; padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:12px; }
     .back { display:block; text-align:center; margin-top:14px; color:var(--mut); font-size:13px; text-decoration:none; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <form class="card" method="POST" action="senha">

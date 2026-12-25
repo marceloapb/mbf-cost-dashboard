@@ -1,5 +1,6 @@
 'use strict';
 
+const { TEMA_HEAD } = require('./tema');
 const { FAVICON_TAG } = require('./brand');
 const { PWA_HEAD_TAGS } = require('./pwa');
 
@@ -147,6 +148,7 @@ function renderDashboard(payload, username) {
     .monthbar select { background:#0f1115; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:14px; }
     .mhint { color:var(--mut); font-size:12px; }
   </style>
+${TEMA_HEAD}
 </head>
 <body>
   <header>
